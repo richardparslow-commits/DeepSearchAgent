@@ -67,6 +67,27 @@ while [[ $# -gt 0 ]]; do
     esac
 done
 
+# Canonicalize TARGET (resolve "..", ".", duplicate slashes and symlinks) before
+# it is classified or used, so the approved-root check below, mkdir, tar -C and
+# chown -R all operate on the same real path. Without this, a value such as
+# /opt/../etc matches /opt/* lexically but resolves to /etc.
+canonicalize_path() {
+    local resolved
+    if resolved="$(realpath -m -- "$1" 2>/dev/null)" && [[ -n "$resolved" ]]; then
+        printf '%s\n' "$resolved"
+    elif resolved="$(python3 -c 'import os, sys; print(os.path.realpath(sys.argv[1]))' "$1" 2>/dev/null)" \
+        && [[ -n "$resolved" ]]; then
+        printf '%s\n' "$resolved"
+    else
+        return 1
+    fi
+}
+
+if ! TARGET="$(canonicalize_path "$TARGET")" || [[ -z "$TARGET" || "$TARGET" == "/" ]]; then
+    echo "error: unable to resolve a safe installation directory from --target/TARGET" >&2
+    exit 2
+fi
+
 # System-level targets need root; user dirs can install without it.
 IS_ROOT_TARGET=0
 case "$TARGET" in
